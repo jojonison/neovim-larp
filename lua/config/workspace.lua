@@ -1,4 +1,5 @@
 local a, fn = vim.api, vim.fn
+local groups=require('config.groups')
 local dir = fn.stdpath('state')..'/workspaces'
 local path = dir..'/'..fn.sha256(fn.getcwd())..'.json'
 local disabled = #a.nvim_list_uis()==0
@@ -6,7 +7,7 @@ a.nvim_create_autocmd('StdinReadPre',{callback=function() disabled=true end})
 
 local function filename(b)
     local name = a.nvim_buf_get_name(b)
-    if vim.bo[b].buftype=='' and vim.bo[b].buflisted and fn.filereadable(name)==1 then return name end
+    if vim.bo[b].filetype~='netrw' and vim.bo[b].buftype=='' and vim.bo[b].buflisted and fn.filereadable(name)==1 then return name end
 end
 
 -- Prune special windows and collapse redundant split nodes.
@@ -15,7 +16,7 @@ local function snapshot(node)
     if kind=='leaf' then
         local file = filename(a.nvim_win_get_buf(id))
         if not file then return end
-        return {file=file, cursor=a.nvim_win_get_cursor(id), active=id==a.nvim_get_current_win(),
+        return {id=id,file=file, cursor=a.nvim_win_get_cursor(id), active=id==(vim.t.explorer==a.nvim_get_current_win() and vim.t.last_editor or a.nvim_get_current_win()),
             width=a.nvim_win_get_width(id), height=a.nvim_win_get_height(id)}
     end
     local children = {}
@@ -26,15 +27,24 @@ end
 
 local function save()
     require('config.windows').restore()
-    local data = {files={},tabs={}}
-    for _,b in ipairs(a.nvim_list_bufs()) do
-        data.files[#data.files+1]=filename(b)
+    local data = {version=2,tabs={}}
+    for i,t in ipairs(a.nvim_list_tabpages()) do
+        local entry={label=vim.t[t].label,files={},layout=snapshot(fn.winlayout(i))}
+        for _,b in ipairs(groups.files(t)) do entry.files[#entry.files+1]=filename(b) end
+        local w=a.nvim_tabpage_get_win(t)
+        if not filename(a.nvim_win_get_buf(w)) then w=vim.t[t].last_editor end
+        local function mark(node)
+            if not node then return end
+            if node.file then node.active=node.id==w; node.id=nil
+            else for _,child in ipairs(node.children) do mark(child) end end
+        end
+        mark(entry.layout)
+        if entry.label or entry.layout or #entry.files>0 then
+            table.insert(data.tabs,entry)
+            if t==a.nvim_get_current_tabpage() then data.active=#data.tabs end
+        end
     end
-    if #data.files==0 then return end
-    for i=1,fn.tabpagenr('$') do
-        data.tabs[#data.tabs+1]=snapshot(fn.winlayout(i))
-    end
-    if #data.tabs==0 then data.tabs={{file=data.files[1],cursor={1,0},width=vim.o.columns,height=vim.o.lines-3}} end
+    if #data.tabs==0 then return end
     fn.mkdir(dir,'p',448)
     local tmp = path..'.'..fn.getpid()
     if fn.writefile({vim.json.encode(data)},tmp)==0 and fn.rename(tmp,path)==0 then return end
@@ -62,10 +72,36 @@ local function load()
         return node
     end
     local tabs={}
-    for _,node in ipairs(data.tabs) do tabs[#tabs+1]=prune(node) end
+    local seen={}
+    for i,raw in ipairs(data.tabs) do
+        local entry=data.version==2 and raw or {layout=raw,files={}}
+        local members={}
+        local function add(file)
+            if fn.filereadable(file)==1 then
+                local b=fn.bufadd(file)
+                vim.bo[b].buflisted=true
+                if not vim.tbl_contains(members,b) then table.insert(members,b) end
+                seen[file]=true
+            end
+        end
+        for _,file in ipairs(entry.files) do add(file) end
+        local function collect(node)
+            if node.file then add(node.file)
+            else for _,child in ipairs(node.children) do collect(child) end end
+        end
+        if entry.layout then entry.layout=prune(entry.layout) end
+        if entry.layout then collect(entry.layout) end
+        entry.members=members
+        entry.selected=data.active==i
+        if entry.layout or entry.label or #members>0 then table.insert(tabs,entry) end
+    end
     if #tabs==0 then return end
-    for _,file in ipairs(data.files) do
-        if fn.filereadable(file)==1 then vim.bo[fn.bufadd(file)].buflisted=true end
+    for _,file in ipairs(data.files or {}) do
+        if not seen[file] and fn.filereadable(file)==1 then
+            local b=fn.bufadd(file)
+            vim.bo[b].buflisted=true
+            table.insert(tabs[1].members,b)
+        end
     end
     local function build(node,win)
         if node.file then
@@ -84,26 +120,46 @@ local function load()
         end
         for i,child in ipairs(node.children) do build(child,wins[i]) end
     end
+    groups.loading=true
     if fn.tabpagenr('$')>1 then vim.cmd('tabonly') end
     if fn.winnr('$')>1 then vim.cmd('only') end
+    local active
     for i,node in ipairs(tabs) do
         if i>1 then vim.cmd('tabnew') end
-        build(node,a.nvim_get_current_win())
+        vim.t.members=node.members
+        vim.t.label=node.label
+        vim.t.previous=nil
+        local start=#leaves+1
+        if node.layout then build(node.layout,a.nvim_get_current_win())
+        else a.nvim_win_set_buf(0,node.members[1] or a.nvim_create_buf(true,false)) end
+        local focus=leaves[start] and leaves[start].win or a.nvim_get_current_win()
+        for j=start,#leaves do
+            if leaves[j].active then
+                focus=leaves[j].win
+                if not data.version then active=focus end
+            end
+        end
+        a.nvim_set_current_win(focus)
+        vim.t.focus=a.nvim_get_current_buf()
+        if node.selected or not active then active=focus end
     end
-    local active=leaves[1].win
+
     for _,leaf in ipairs(leaves) do
         local w=leaf.win
         a.nvim_win_set_width(w,leaf.width)
         a.nvim_win_set_height(w,leaf.height)
         leaf.cursor[1]=math.min(leaf.cursor[1],a.nvim_buf_line_count(a.nvim_win_get_buf(w)))
         a.nvim_win_set_cursor(w,leaf.cursor)
-        if leaf.active then active=w end
+
     end
     a.nvim_set_current_win(active)
+    groups.loading=false
+    vim.cmd.redrawtabline()
 end
 
 local function guarded(action)
     local ok,err=pcall(action)
+    groups.loading=false
     if not ok then
         disabled=true
         vim.notify('Workspace: '..tostring(err),vim.log.levels.WARN)

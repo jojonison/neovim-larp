@@ -1,6 +1,8 @@
 """Create a separate GNOME Terminal profile without changing the default."""
 from gi.repository import Gio
 import uuid
+import subprocess
+import shutil
 
 profiles = Gio.Settings.new('org.gnome.Terminal.ProfilesList')
 ids = profiles.get_strv('list')
@@ -14,6 +16,11 @@ key = str(uuid.uuid4())
 p = profile(key)
 p.delay()
 p.set_string('visible-name', 'Gruvbox')
+font = 'JetBrainsMono Nerd Font Mono'
+if shutil.which('fc-list') and font in subprocess.check_output(
+        ['fc-list', ':', 'family'], text=True).replace(',', '\n').splitlines():
+    p.set_boolean('use-system-font', False)
+    p.set_string('font', font + ' 11')
 p.set_boolean('use-theme-colors', False)
 p.set_boolean('use-theme-transparency', False)
 p.set_boolean('use-transparent-background', True)

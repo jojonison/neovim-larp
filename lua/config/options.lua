@@ -21,6 +21,7 @@ if zig_path then
 end
 vim.g.zig_fmt_autosave = false
 
+vim.opt.mouse = 'a'
 vim.opt.splitright = true
 vim.opt.splitbelow = true
 vim.opt.undofile = true

@@ -1,16 +1,12 @@
 local a, fn = vim.api, vim.fn
-local function files()
-    local list = {}
-    for _, b in ipairs(fn.getbufinfo({buflisted=1})) do
-        if vim.bo[b.bufnr].buftype == '' and (b.name ~= '' or b.changed == 1) then
-            table.insert(list,b.bufnr)
-        end
-    end
-    return list
-end
-
+local groups=require('config.groups')
+local files=groups.files
 local function select_file(b)
     if not b then return end
+    if vim.bo.filetype=="netrw" or vim.bo.filetype=="projecttree" then
+        local w=require("config.explorer").target()
+        if w then a.nvim_set_current_win(w) else vim.cmd("rightbelow vnew") end
+    end
     if vim.bo.buftype == 'terminal' then
         vim.cmd('wincmd p')
         if vim.bo.buftype == 'terminal' then vim.cmd('aboveleft new') end
@@ -20,14 +16,8 @@ end
 local function close(b)
     if not a.nvim_buf_is_valid(b) then return end
     if vim.bo[b].modified then return vim.notify('Save your changes first') end
-    local replacement
-    for _, other in ipairs(files()) do
-        if other ~= b then replacement = other end
-    end
-    for _, w in ipairs(fn.win_findbuf(b)) do
-        replacement = replacement or a.nvim_create_buf(true,false)
-        a.nvim_win_set_buf(w,replacement)
-    end
+    groups.detach(b)
+    if groups.shared(b) then return end
     if a.nvim_buf_is_valid(b) then vim.cmd('bdelete '..b) end
 end
 function _G.IslandSelect(b) select_file(b) end
@@ -41,7 +31,8 @@ function _G.IslandBar()
         names[i] = name ~= '' and name or '[new]'
         counts[names[i]] = (counts[names[i]] or 0)+1
     end
-    local slots = math.max(1,math.floor((vim.o.columns-6)/24))
+    local prefix,width=groups.bar()
+    local slots = math.max(1,math.floor((vim.o.columns-width-6)/24))
     local first = math.max(1,active-slots+1)
     local last = math.min(#list,first+slots-1)
     local bar = first > 1 and ' < ' or ''
@@ -50,10 +41,10 @@ function _G.IslandBar()
         if counts[name]>1 then name = fn.fnamemodify(a.nvim_buf_get_name(b),':~:.') end
         if fn.strdisplaywidth(name)>14 then name = '…'..fn.strcharpart(name,math.max(0,fn.strchars(name)-13)) end
         bar = bar..(active==i and '%#TabLineSel#' or '%#TabLine#')
-            ..'%'..b..'@v:lua.IslandSelect@ '..i..' '..name:gsub('%%','%%%%')
+            ..'%'..b..'@v:lua.IslandSelect@ '..i..' '..require('config.icons')(names[i])..' '..name:gsub('%%','%%%%')
             ..(vim.bo[b].modified and ' •' or '')..'%X%'..b..'@v:lua.IslandClose@ × %X%#TabLineFill# '
     end
-    return bar..(last<#list and ' >' or '')
+    return prefix..bar..(last<#list and ' >' or '')
 end
 vim.o.showtabline = 2
 vim.o.tabline = '%!v:lua.IslandBar()'
@@ -82,7 +73,7 @@ local function refresh_islands()
             end
             local group = win == a.nvim_get_current_win() and 'IslandFileActive' or 'IslandFile'
             local flags = [[%{&modified ? ' •' : ''}%{&readonly ? ' RO' : ''}]]
-            bar = ' %#'..group..'# %<'..fn.strtrans(name):gsub('%%','%%%%')..flags..' %*'
+            bar = ' %#'..group..'# '..require('config.icons')(pane.name)..' %<'..fn.strtrans(name):gsub('%%','%%%%')..flags..' %*'
         end
         if vim.wo[win].winbar ~= bar then vim.wo[win].winbar = bar end
     end
@@ -107,13 +98,13 @@ a.nvim_create_autocmd('OptionSet', {group=group, pattern='buftype', callback=que
 a.nvim_create_autocmd({'BufModifiedSet','BufEnter','BufFilePost'}, {callback=function() vim.cmd.redrawtabline() end})
 local function map(key,action) vim.keymap.set('n',key,action) end
 for i=1,9 do map('<leader>'..i,function() select_file(files()[i]) end) end
-for key,step in pairs({H=-1,L=1}) do
+for key,step in pairs({H=-1,L=1,['<M-h>']=-1,['<M-l>']=1}) do
     map(key,function()
         local list = files()
         if #list>0 then select_file(list[(fn.index(list,a.nvim_get_current_buf())+step)%#list+1]) end
     end)
 end
-map('<leader>bb','<C-^>')
+map('<leader>bb',function() if vim.tbl_contains(files(),vim.t.previous) then select_file(vim.t.previous) end end)
 map('<leader>bd',function() if vim.bo.buftype=='' then close(a.nvim_get_current_buf()) end end)
 map('<leader>bo',function()
     if vim.bo.buftype~='' then return end
@@ -121,7 +112,6 @@ map('<leader>bo',function()
         if b~=a.nvim_get_current_buf() and not vim.bo[b].modified then close(b) end
     end
 end)
-map('<leader>e',function() vim.cmd.Ex(fn.fnameescape(fn.getcwd())) end)
 for k,cmd in pairs({sv='vsplit',sh='split',se='wincmd =',sx='close'}) do
     map('<leader>'..k,'<Cmd>'..cmd..'<CR>')
 end

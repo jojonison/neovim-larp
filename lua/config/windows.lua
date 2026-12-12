@@ -9,10 +9,14 @@ end
 for key, cmd in pairs({Left='vertical resize -5', Right='vertical resize +5',
     Up='resize +3', Down='resize -3', se='wincmd ='}) do
     local suffix = key == 'se' and key or '<'..key..'>'
-    vim.keymap.set('n','<leader>'..suffix,function()
+    local function resize()
         saved = nil
-        vim.cmd(cmd)
-    end)
+        if vim.api.nvim_win_get_config(0).relative == '' then vim.cmd(cmd) end
+    end
+    vim.keymap.set('n','<leader>'..suffix,resize)
+    if key ~= 'se' then
+        vim.keymap.set({'n','t'},'<M-'..key..'>',resize)
+    end
 end
 vim.keymap.set('n','<leader>sm',function()
     if saved then return restore() end

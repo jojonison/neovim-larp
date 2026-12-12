@@ -23,6 +23,7 @@ local function pick(source, fallback)
         for i,path in ipairs(lines) do
             local b = fn.bufadd(path)
             vim.bo[b].buflisted = true
+            require("config.groups").add(b)
             if split then
                 local ok = pcall(vim.cmd,split)
                 if not ok then split=nil end

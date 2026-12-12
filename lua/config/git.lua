@@ -3,9 +3,8 @@ local enabled=true
 local states={}
 local branches={}
 local group='IslandGit'
-for name,spec in pairs({Add={'+','#b8bb26'},Change={'~','#fabd2f'},Delete={'_','#fb4934'}}) do
-    a.nvim_set_hl(0,group..name,{fg=spec[2]})
-    fn.sign_define(group..name,{text=spec[1],texthl=group..name})
+for name,text in pairs({Add="+",Change="~",Delete="_"}) do
+    fn.sign_define(group..name,{text=text,texthl=group..name})
 end
 
 local function render(b,state)
@@ -28,7 +27,7 @@ end
 
 local function refresh(b)
     local path=a.nvim_buf_get_name(b)
-    if vim.bo[b].buftype~='' or path=='' or fn.executable('git')==0 then return end
+    if vim.bo[b].filetype=="netrw" or vim.bo[b].buftype~='' or path=='' or fn.executable('git')==0 then return end
     local dir=fn.fnamemodify(path,':h')
     if fn.isdirectory(dir)==0 then return end
     local state={hunks={}}
