@@ -15,6 +15,16 @@ vim.api.nvim_create_autocmd('LspAttach', {
     group = group,
     callback = function(event)
         local client = vim.lsp.get_client_by_id(event.data.client_id)
+        if not client then return end
+        local function bind(method,key,action,desc)
+            if client.supports_method('textDocument/'..method) then
+                vim.keymap.set('n',key,action,{buffer=event.buf,desc=desc})
+            end
+        end
+        bind('references','gr',vim.lsp.buf.references,'References')
+        bind('rename','<leader>rn',vim.lsp.buf.rename,'Rename symbol')
+        bind('codeAction','<leader>ca',vim.lsp.buf.code_action,'Code actions')
+        bind('formatting','<leader>cf',function() vim.lsp.buf.format({async=true}) end,'Format file')
         if client.server_capabilities.completionProvider then
             vim.bo[event.buf].omnifunc = 'v:lua.vim.lsp.omnifunc'
         end

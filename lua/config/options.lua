@@ -5,7 +5,6 @@ vim.opt.shiftwidth = 4
 
 
 
-vim.cmd.colorscheme('habamax')
 vim.opt.path:append('**')
 
 if vim.fn.executable('rg') == 1 then
@@ -21,3 +20,8 @@ if zig_path then
     vim.g.zig_std_dir = vim.fn.isdirectory(std) == 1 and std or ''
 end
 vim.g.zig_fmt_autosave = false
+
+vim.opt.splitright = true
+vim.opt.splitbelow = true
+vim.opt.undofile = true
+if not pcall(vim.fn.mkdir, vim.fn.stdpath('state') .. '/undo', 'p', 448) then vim.opt.undofile = false end
